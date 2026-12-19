@@ -356,6 +356,10 @@ useWebsiteJsonLd();
   border: 1px solid var(--glass-border);
   backdrop-filter: blur(var(--glass-blur)) saturate(130%);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  transition:
+    box-shadow var(--transition-bounce),
+    transform var(--transition-bounce),
+    border-color 0.3s ease;
 }
 
 .announce-label {
@@ -395,6 +399,20 @@ useWebsiteJsonLd();
   border: 1px solid var(--glass-border);
   backdrop-filter: blur(var(--glass-blur)) saturate(130%);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  transition:
+    box-shadow var(--transition-bounce),
+    transform var(--transition-bounce),
+    border-color 0.3s ease;
+}
+
+/* 首页两张信息卡加入与文章卡一致的悬停反馈（只在精确指针启用，避免触屏粘滞） */
+@media (hover: hover) and (pointer: fine) {
+  .announce-card:hover,
+  .profile-card:hover {
+    transform: translateY(-1px);
+    border-color: var(--color-category);
+    box-shadow: var(--shadow-elevated), var(--shadow-glow);
+  }
 }
 
 .profile-avatar {
