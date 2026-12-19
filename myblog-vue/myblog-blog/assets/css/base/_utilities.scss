@@ -123,6 +123,15 @@ html {
   transition-delay: 0ms;
 }
 
+// ============ 主题切换圆形扩散（View Transitions） ============
+// 关闭默认的根节点交叉淡入淡出，把动画交给 ThemeToggle.vue 的 WAAPI
+// （对 ::view-transition-new(root) 做 clip-path 圆形展开）。
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
 // ============ 尊重系统减少动效偏好 ============
 @media (prefers-reduced-motion: reduce) {
   *,
