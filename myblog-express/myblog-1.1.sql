@@ -30,18 +30,20 @@ CREATE TABLE `article`  (
   `content_format` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT 'html' COMMENT '内容格式（html/markdown）',
   `cover_image` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '封面图',
   `view_count` int NOT NULL DEFAULT 0 COMMENT '浏览次数',
-  `status` enum('draft','published') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft' COMMENT '发布状态',
+  `status` enum('draft','published','scheduled') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft' COMMENT '发布状态',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `deleted_at` datetime NULL DEFAULT NULL COMMENT '删除时间（软删除）',
   `is_pinned` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否置顶',
   `is_featured` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否精选',
   `comment_enabled` tinyint(1) NOT NULL DEFAULT 1 COMMENT '是否开放评论区（0=下线）',
+  `scheduled_at` datetime NULL DEFAULT NULL COMMENT '定时发布时间（status=scheduled 时生效）',
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_type_id`(`type_id` ASC) USING BTREE,
   INDEX `idx_status`(`status` ASC) USING BTREE,
   INDEX `idx_deleted_at`(`deleted_at` ASC) USING BTREE,
   INDEX `idx_article_status_type_created`(`status` ASC, `type_id` ASC, `created_at` DESC) USING BTREE,--
+  INDEX `idx_article_status_scheduled`(`status` ASC, `scheduled_at` ASC) USING BTREE,--
   CONSTRAINT `fk_article_type` FOREIGN KEY (`type_id`) REFERENCES `type` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '文章表' ROW_FORMAT = Dynamic;
 

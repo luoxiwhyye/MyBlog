@@ -111,6 +111,8 @@ test/          # 集成测试
 - `addUniqueNames.js` — 标签 / 分类重名合并 + 唯一索引（`DRY_RUN=1`）
 - `addContentFormat.js` — 新增 `article.content_format` 列并回填
 - `addMobileBgSettings.js` — 补移动端背景图设置键
+- `addArticleScheduledPublish.js` — 文章定时发布：status 枚举加 `scheduled`、新增
+  `article.scheduled_at` 列与 `idx_article_status_scheduled` 索引（`DRY_RUN=1` 可预览）
 - `migrateEmojiGroup.js` — 表情分组表迁移（建表 + 外键 + 枚举扩容）
 - `removeSpamStatus.js` — 收敛评论 `spam` 状态（`--to=` 必填 / `DRY_RUN=1`，存量>0 且未传 `--to` 时**中止不动手**）
 - `addNotifyEmailColumns.js` — 评论 / 留言订阅开关 `notify_email` + 回复目标 `reply_to_id`（`DRY_RUN=1`）

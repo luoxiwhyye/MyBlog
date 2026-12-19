@@ -121,6 +121,8 @@ const EXPECTED_COLUMNS = [
   ["article", "is_featured"],
   // 文章评论区开关（迁移脚本加的列，同样要进安全网）
   ["article", "comment_enabled"],
+  // 文章定时发布（迁移脚本加的列，同样要进安全网）
+  ["article", "scheduled_at"],
   ["article", "cover_image"],
   ["emoji", "group_id"],
   ["emoji", "type"],
