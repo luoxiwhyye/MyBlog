@@ -5,6 +5,7 @@ import {
   type ThemeColorDimKey,
   type ThemeColorMode,
 } from "~/utils/themeColor";
+import { useBackdrop } from "./useBackdrop";
 
 // 主题色各维度对应的设置键（前台按维度 + 模式独立读取）
 // 键规则：site_theme_{dim}_{mode}，如 site_theme_accent_light
@@ -181,6 +182,10 @@ export const useLayoutSeo = () => {
     setBgVar("--site-bg-dark-mobile", resolveBgUrl(bgDarkMobile.value));
     applyThemeColor();
   });
+
+  // 背景中立层：读取 site_bg_meta（若有）→ 解算 → SSR 直出一份 <style>；
+  // 缺失时客户端用缩略图 fallback 采样（见 composables/useBackdrop.ts）。
+  useBackdrop();
 
   useHead(() => ({
     // 标题的**前段固定是站点名（主标题 / 备案名称）**，后段是页面自己的标题：
