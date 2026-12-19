@@ -74,4 +74,13 @@
     rgba(241, 249, 255, 0.16)
   );
   --text-glow: 0 2px 12px rgba(241, 249, 255, 0.58);
+
+  // 背景中立层兜底（运行时由 useBackdrop 按 site_bg_meta 注入覆盖；缺省 = 现状观感）。
+  // 见 utils/backdrop/{fit,css}.ts 与 design-system.md 的「背景中立层」章节。
+  --bg-focal-x: 50%;
+  --bg-focal-y: 50%;
+  --backdrop-veil: 0.12;
+  --backdrop-scrim: 0.72;
+  --backdrop-header: 0.54;
+  --backdrop-vignette: 0;
 }

@@ -32,7 +32,8 @@ body::before {
   pointer-events: none;
   background-image: var(--site-bg-light);
   background-size: cover;
-  background-position: center;
+  /* 构图解耦：焦点由运行时按背景适配数据注入，缺省居中（与旧行为一致） */
+  background-position: var(--bg-focal-x, 50%) var(--bg-focal-y, 50%);
   background-repeat: no-repeat;
 }
 
