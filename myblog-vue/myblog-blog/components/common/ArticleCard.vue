@@ -1,5 +1,9 @@
 <template>
-  <article class="article-card" :class="{ 'has-badge': !!badge, 'article-card--hero': variant === 'hero' }">
+  <article
+    v-spotlight="4"
+    class="article-card"
+    :class="{ 'has-badge': !!badge, 'article-card--hero': variant === 'hero' }"
+  >
     <NuxtLink :to="`/article/${article.id}`" class="card-link" :aria-label="article.title">
       <div class="cover">
         <img
@@ -105,7 +109,9 @@ const coverSizes = computed(() =>
 
 .article-card:hover {
   box-shadow: var(--shadow-elevated), var(--shadow-glow);
-  transform: translateY(-2px) scale(1.005);
+  /* 3D 轻倾斜：--tilt-x / --tilt-y 由 v-spotlight 指令写入（缺省 0deg，不改变原行为） */
+  transform: perspective(900px) translateY(-2px) scale(1.005)
+    rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
   border-color: transparent;
 }
 
@@ -175,6 +181,28 @@ const coverSizes = computed(() =>
 
 .article-card:hover .cover-image {
   transform: scale(1.06);
+}
+
+/* 封面聚光灯：跟随指针的柔光（只在精确指针 + 非降级环境启用） */
+@media (hover: hover) and (pointer: fine) {
+  .cover::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: radial-gradient(
+      420px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      var(--deco-a) 0%,
+      transparent 58%
+    );
+    opacity: 0;
+    transition: opacity 0.35s ease;
+  }
+
+  .article-card:hover .cover::after {
+    opacity: 1;
+  }
 }
 
 /* 最新/热文角标：悬浮在封面左上角，使用亮/暗主题的品牌渐变 */
