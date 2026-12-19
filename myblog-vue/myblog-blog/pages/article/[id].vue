@@ -965,16 +965,32 @@ let scrollHandler: (() => void) | null = null;
 const updateReadingProgress = () => {
   if (!process.client) return;
 
-  const doc = document.documentElement;
-  const total = doc.scrollHeight - window.innerHeight;
-  readingProgress.value = total > 0 ? Math.min(100, (window.scrollY / total) * 100) : 0;
+  // 目录高亮阈值（与 sticky header 高度对齐，避免被遮挡）；也用于阅读进度起点
+  const HEADER_OFFSET = 76;
+
+  // 阅读进度只按文章本体（.article：标题 / 封面 / 正文）计算，
+  // 不把评论区、上下篇导航、页脚算进去。
+  const articleEl = document.querySelector<HTMLElement>(".article");
+  let progress = 0;
+  if (articleEl) {
+    const rect = articleEl.getBoundingClientRect();
+    const articleTop = window.scrollY + rect.top;
+    const start = articleTop - HEADER_OFFSET;
+    const end = articleTop + rect.height - window.innerHeight;
+    if (end > start) {
+      progress = ((window.scrollY - start) / (end - start)) * 100;
+    } else {
+      progress = window.scrollY >= start ? 100 : 0;
+    }
+    progress = Math.min(100, Math.max(0, progress));
+  }
+  readingProgress.value = progress;
 
   // 滚动超过一定距离后显示返回顶部按钮
   showBackTop.value = window.scrollY > 320;
 
   // 目录高亮：找到当前视口内的标题（阈值与 sticky header 高度对齐，避免被遮挡）
   // 加 4px 容差，避免标题恰好停在 76px 偏移的浮点边界时高亮不切换
-  const HEADER_OFFSET = 76;
   let current: string = "";
   const tocElements = document.querySelectorAll(".article-body h1, .article-body h2, .article-body h3");
   tocElements.forEach((node) => {
@@ -2231,8 +2247,15 @@ useHead(() => {
 .reading-progress-bar {
   height: 100%;
   width: 0;
-  background: linear-gradient(90deg, var(--color-category), var(--color-info));
+  background: linear-gradient(
+    90deg,
+    var(--color-category),
+    var(--color-accent)
+  );
   border-radius: 0 2px 2px 0;
+  box-shadow:
+    0 0 10px var(--color-accent-light),
+    0 0 2px var(--color-accent);
   transition: width 0.1s linear;
 }
 
