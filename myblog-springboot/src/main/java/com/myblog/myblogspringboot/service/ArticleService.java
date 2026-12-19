@@ -1,5 +1,7 @@
 package com.myblog.myblogspringboot.service;
 
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -298,9 +300,22 @@ public class ArticleService {
     @CacheEvict(value = "articles", allEntries = true)
     public ArticleDTO createArticle(String title, String content, String summary, Integer typeId,
                                      String coverImage, String status, String contentFormat, List<Integer> labelIds,
-                                     Boolean commentEnabled) {
+                                     Boolean commentEnabled, String scheduledAtRaw) {
         if (title == null || title.isBlank() || content == null || content.isBlank() || typeId == null) {
             throw new BusinessException(400, "标题、内容和分类不能为空");
+        }
+
+        String nextStatus = status != null && !status.isEmpty() ? status : "draft";
+        LocalDateTime scheduledAt = parseScheduledAt(scheduledAtRaw);
+        if ("scheduled".equals(nextStatus)) {
+            if (scheduledAt == null) {
+                throw new BusinessException(400, "定时发布时间不能为空");
+            }
+            if (!scheduledAt.isAfter(LocalDateTime.now(ZoneId.of(timeZone)))) {
+                throw new BusinessException(400, "定时发布时间必须晚于当前时间");
+            }
+        } else {
+            scheduledAt = null;
         }
 
         Article article = new Article();
@@ -310,7 +325,8 @@ public class ArticleService {
         article.setSummary(summary != null ? summary : "");
         article.setTypeId(typeId);
         article.setCoverImage(coverImage != null ? coverImage : "");
-        article.setStatus(status != null ? status : "draft");
+        article.setStatus(nextStatus);
+        article.setScheduledAt(scheduledAt);
         article.setViewCount(0);
         // 未传时按「开放」——与建表默认值 1 对齐（旧客户端不带这个字段）
         article.setCommentEnabled(commentEnabled != null ? commentEnabled : Boolean.TRUE);
@@ -333,9 +349,29 @@ public class ArticleService {
     public ArticleDTO updateArticle(Integer id, String title, String content, String summary,
                                      Integer typeId, String coverImage, String status,
                                      String contentFormat, List<Integer> labelIds,
-                                     Boolean commentEnabled) {
+                                     Boolean commentEnabled, String scheduledAtRaw) {
         Article article = articleRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new BusinessException(404, "文章不存在"));
+
+        // 定时发布：切到 scheduled 需要有效未来时间；切到其他状态清空 scheduledAt
+        String nextStatus = status != null ? status : article.getStatus();
+        LocalDateTime requested = parseScheduledAt(scheduledAtRaw);
+        if ("scheduled".equals(nextStatus)) {
+            if (scheduledAtRaw != null) {
+                if (requested == null) {
+                    throw new BusinessException(400, "定时发布时间不能为空");
+                }
+                if (!requested.isAfter(LocalDateTime.now(ZoneId.of(timeZone)))) {
+                    throw new BusinessException(400, "定时发布时间必须晚于当前时间");
+                }
+                article.setScheduledAt(requested);
+            } else if (!"scheduled".equals(article.getStatus()) || article.getScheduledAt() == null) {
+                throw new BusinessException(400, "定时发布时间不能为空");
+            }
+            // 已是定时状态且未传 scheduledAt：保持原有计划
+        } else {
+            article.setScheduledAt(null);
+        }
 
         if (title != null) article.setTitle(title);
         if (content != null) article.setContent(content);
@@ -408,6 +444,30 @@ public class ArticleService {
         return affected;
     }
 
+    /**
+     * 定时发布：把已到期的定时文章置为 published（对标 Express scheduledPublisher.js）。
+     *
+     * <p>条件更新保证幂等；发布后逐条同步 Meilisearch，并失效 articles / labels / types 缓存
+     * （标签与分类的文章计数会随发布变化）。
+     */
+    @Transactional
+    @CacheEvict(value = { "articles", "labels", "types" }, allEntries = true)
+    public int promoteScheduledArticles() {
+        List<Integer> ids = articleRepository.findDueScheduledIds();
+        int published = 0;
+        for (Integer id : ids) {
+            if (articleRepository.publishScheduledById(id) == 0) {
+                continue;
+            }
+            published += 1;
+            Article article = articleRepository.findByIdWithDetails(id).orElse(null);
+            if (article != null && "published".equals(article.getStatus())) {
+                syncToMeilisearch(toDTO(article));
+            }
+        }
+        return published;
+    }
+
     @Transactional
     @CacheEvict(value = "articles", allEntries = true)
     public void softDeleteArticle(Integer id) {
@@ -457,6 +517,29 @@ public class ArticleService {
     }
 
     /**
+     * 解析定时发布时间（与 Express utils/articleSchedule.js 同口径）：
+     *   - null：未传（调用方按「未传」语义处理）
+     *   - 空白串：提供但为空 → 返回 null（由调用方按场景报「不能为空」或清空）
+     *   - 带时区的 ISO 8601：按瞬时解析并换算到 app.time-zone 的墙钟 LocalDateTime（落库口径）
+     *   - 无时区的墙钟串：按 app.time-zone 解释
+     * 非法格式抛 400「定时发布时间格式不正确」。
+     */
+    private LocalDateTime parseScheduledAt(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.isEmpty()) return null;
+        ZoneId zone = ZoneId.of(timeZone);
+        try {
+            if (text.endsWith("Z") || text.matches(".*[+-]\\d{2}:?\\d{2}$")) {
+                return OffsetDateTime.parse(text).atZoneSameInstant(zone).toLocalDateTime();
+            }
+            return LocalDateTime.parse(text.replace(' ', 'T'));
+        } catch (RuntimeException ex) {
+            throw new BusinessException(400, "定时发布时间格式不正确");
+        }
+    }
+
+    /**
      * 同步文章到 Meilisearch。
      *
      * <p>⚠️ `createdAt` 必须是 **epoch 毫秒（number）**，不能是字符串：
@@ -494,6 +577,7 @@ public class ArticleService {
         dto.setCoverImage(article.getCoverImage());
         dto.setViewCount(article.getViewCount());
         dto.setStatus(article.getStatus());
+        dto.setScheduledAt(article.getScheduledAt());
         dto.setIsPinned(article.getIsPinned());
         dto.setIsFeatured(article.getIsFeatured());
         dto.setCommentEnabled(article.getCommentEnabled());

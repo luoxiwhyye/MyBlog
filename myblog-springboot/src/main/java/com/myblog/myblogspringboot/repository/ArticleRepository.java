@@ -75,9 +75,25 @@ public interface ArticleRepository extends JpaRepository<Article, Integer>, JpaS
      * 只作用于未软删文章），也避免 JPQL 批量更新绕过 @PreUpdate 的语义差异。
      */
     @Modifying
-    @Query(value = "UPDATE article SET status = :status, updated_at = NOW() "
+    @Query(value = "UPDATE article SET status = :status, scheduled_at = NULL, updated_at = NOW() "
          + "WHERE id IN (:ids) AND deleted_at IS NULL", nativeQuery = true)
     int updateStatusByIds(@Param("ids") Collection<Integer> ids, @Param("status") String status);
+
+    /**
+     * 到期可发布的定时文章 id（供定时发布任务轮询；时间比较用数据库 NOW()）。
+     */
+    @Query(value = "SELECT id FROM article WHERE status = 'scheduled' AND deleted_at IS NULL "
+         + "AND scheduled_at IS NOT NULL AND scheduled_at <= NOW() ORDER BY scheduled_at ASC",
+         nativeQuery = true)
+    List<Integer> findDueScheduledIds();
+
+    /**
+     * 把一条到期的定时文章置为已发布（条件更新，幂等），同时清空 scheduled_at。
+     */
+    @Modifying
+    @Query(value = "UPDATE article SET status = 'published', scheduled_at = NULL, updated_at = NOW() "
+         + "WHERE id = :id AND status = 'scheduled' AND deleted_at IS NULL", nativeQuery = true)
+    int publishScheduledById(@Param("id") Integer id);
 
     /**
      * 按 ID 批量取轻量展示字段（Meilisearch 命中后回表；顺序由调用方按命中顺序重排）

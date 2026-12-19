@@ -25,6 +25,11 @@ const formatArticle = (row) => {
     coverImage: row.cover_image,
     viewCount: row.view_count,
     status: row.status,
+    /**
+     * 定时发布时间（status=scheduled 时生效）。
+     * ⚠️ 位置紧随 status —— 键序要与 Spring 的 ArticleDTO 声明顺序逐项一致。
+     */
+    scheduledAt: row.scheduled_at ?? null,
     isPinned: Boolean(row.is_pinned),
     isFeatured: Boolean(row.is_featured),
     // 是否开放评论区。⚠️ 位置紧随 isFeatured —— 键序要与 Spring 的 ArticleDTO 声明顺序逐项一致。
@@ -41,7 +46,7 @@ const formatArticle = (row) => {
 
 const getArticles = async (offset, limit, filters = {}) => {
   let query = `
-    SELECT a.id, a.title, a.summary, a.content, a.content_format, a.cover_image, a.view_count, a.status,
+    SELECT a.id, a.title, a.summary, a.content, a.content_format, a.cover_image, a.view_count, a.status, a.scheduled_at,
            a.is_pinned, a.is_featured, a.comment_enabled,
            a.type_id, a.created_at, a.updated_at, a.deleted_at,
            t.type_name,
@@ -184,7 +189,7 @@ const getTypeArticleDistribution = async (scope = "published") => {
 
 const getArticleById = async (id) => {
   const [rows] = await pool.query(
-    `SELECT a.id, a.title, a.summary, a.content, a.content_format, a.cover_image, a.view_count, a.status,
+    `SELECT a.id, a.title, a.summary, a.content, a.content_format, a.cover_image, a.view_count, a.status, a.scheduled_at,
             a.is_pinned, a.is_featured, a.comment_enabled,
             a.type_id, a.created_at, a.updated_at, a.deleted_at,
             t.type_name,
@@ -214,8 +219,8 @@ const createArticle = async (articleData, conn = pool) => {
 
   const [result] = await conn.query(
     `INSERT INTO article
-      (type_id, title, summary, content, content_format, cover_image, view_count, status, comment_enabled, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+      (type_id, title, summary, content, content_format, cover_image, view_count, status, scheduled_at, comment_enabled, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
     [
       articleData.typeId,
       articleData.title,
@@ -225,6 +230,7 @@ const createArticle = async (articleData, conn = pool) => {
       articleData.coverImage || null,
       articleData.viewCount || 0,
       articleData.status || "draft",
+      articleData.scheduledAt ?? null,
       commentEnabled,
     ],
   );
@@ -264,6 +270,10 @@ const updateArticle = async (id, articleData, conn = pool) => {
     updates.push("status = ?");
     params.push(articleData.status);
   }
+  if (articleData.scheduledAt !== undefined) {
+    updates.push("scheduled_at = ?");
+    params.push(articleData.scheduledAt);
+  }
   if (articleData.isPinned !== undefined) {
     updates.push("is_pinned = ?");
     params.push(articleData.isPinned);
@@ -293,11 +303,39 @@ const updateArticle = async (id, articleData, conn = pool) => {
 const updateArticlesStatus = async (ids, status) => {
   if (!Array.isArray(ids) || ids.length === 0) return 0;
   const placeholders = ids.map(() => "?").join(", ");
+  // 批量状态只支持 draft / published → 一律清空 scheduled_at（避免残留旧的定时时间）
   const [result] = await pool.query(
-    `UPDATE article SET status = ?, updated_at = NOW() WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+    `UPDATE article SET status = ?, scheduled_at = NULL, updated_at = NOW() WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
     [status, ...ids],
   );
   return result.affectedRows;
+};
+
+/** 到期可发布的定时文章 id（供定时发布任务轮询；时间比较用数据库 NOW()） */
+const getDueScheduledArticleIds = async () => {
+  const [rows] = await pool.query(
+    `SELECT id FROM article
+     WHERE status = 'scheduled'
+       AND deleted_at IS NULL
+       AND scheduled_at IS NOT NULL
+       AND scheduled_at <= NOW()
+     ORDER BY scheduled_at ASC`,
+  );
+  return rows.map((row) => row.id);
+};
+
+/**
+ * 把一条到期的定时文章置为已发布（条件更新，幂等：已被置过的不会重复命中）。
+ * 同时清空 scheduled_at。
+ */
+const publishScheduledArticle = async (id) => {
+  const [result] = await pool.query(
+    `UPDATE article
+     SET status = 'published', scheduled_at = NULL, updated_at = NOW()
+     WHERE id = ? AND status = 'scheduled' AND deleted_at IS NULL`,
+    [id],
+  );
+  return result.affectedRows > 0;
 };
 
 const softDeleteArticle = async (id) => {
@@ -331,7 +369,7 @@ const getTrashArticles = async (offset, limit) => {
   //    coverImage / labels / viewCount 全部 undefined（「删除时间」显示 --、封面走占位图）。
   //    （2026-09-14 双端实测发现。）
   const [rows] = await pool.query(
-    `SELECT a.id, a.title, a.summary, a.content, a.content_format, a.cover_image, a.view_count, a.status,
+    `SELECT a.id, a.title, a.summary, a.content, a.content_format, a.cover_image, a.view_count, a.status, a.scheduled_at,
             a.is_pinned, a.is_featured, a.comment_enabled,
             a.type_id, a.created_at, a.updated_at, a.deleted_at,
             t.type_name,
@@ -449,7 +487,7 @@ const getArticlesByIds = async (ids) => {
 
   const placeholders = ids.map(() => "?").join(",");
   const [rows] = await pool.query(
-    `SELECT a.id, a.title, a.summary, a.content, a.cover_image, a.view_count, a.status,
+    `SELECT a.id, a.title, a.summary, a.content, a.cover_image, a.view_count, a.status, a.scheduled_at,
             a.is_pinned, a.is_featured, a.comment_enabled,
             a.type_id, a.created_at, a.updated_at, a.deleted_at,
             t.type_name,
@@ -664,6 +702,8 @@ module.exports = {
   createArticle,
   updateArticle,
   updateArticlesStatus,
+  getDueScheduledArticleIds,
+  publishScheduledArticle,
   softDeleteArticle,
   restoreArticle,
   hardDeleteArticle,

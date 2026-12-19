@@ -12,6 +12,13 @@ public class ArticleDTO {
     private String coverImage;
     private Integer viewCount;
     private String status;
+    /**
+     * 定时发布时间（status=scheduled 时生效）。
+     *
+     * <p>⚠️ 声明位置必须紧随 {@link #status} —— Express 的 formatArticle 就是把它
+     * 接在 status 后面，两端键序要逐项一致。
+     */
+    private LocalDateTime scheduledAt;
     private Boolean isPinned;
     private Boolean isFeatured;
     /**
@@ -73,6 +80,8 @@ public class ArticleDTO {
     public void setViewCount(Integer viewCount) { this.viewCount = viewCount; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public LocalDateTime getScheduledAt() { return scheduledAt; }
+    public void setScheduledAt(LocalDateTime scheduledAt) { this.scheduledAt = scheduledAt; }
     public Boolean getIsPinned() { return isPinned; }
     public void setIsPinned(Boolean isPinned) { this.isPinned = isPinned; }
     public Boolean getIsFeatured() { return isFeatured; }

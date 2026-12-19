@@ -6,6 +6,10 @@ const {
 } = require("../utils/pagination");
 const { uploadToCDN } = require("../utils/upload");
 const meilisearch = require("../services/meilisearch");
+const {
+  resolveCreateSchedule,
+  resolveUpdateSchedule,
+} = require("../utils/articleSchedule");
 
 /**
  * 解析「开关」类字段（multipart / urlencoded 表单里拿到的是字符串）。
@@ -193,6 +197,12 @@ const createArticle = async (req, res, next) => {
       return error(res, "标签 ID 必须是正整数", 400);
     }
 
+    // 定时发布：status=scheduled 要求 scheduledAt 为未来时间；其他状态清空为 null
+    const schedule = resolveCreateSchedule(status, req.body.scheduledAt);
+    if (schedule.error) {
+      return error(res, schedule.error, 400);
+    }
+
     // 创建文章
     const articleData = {
       title,
@@ -202,6 +212,7 @@ const createArticle = async (req, res, next) => {
       coverImage: resolveCoverImage(req) || "",
       typeId,
       status: status || "draft",
+      scheduledAt: schedule.scheduledAt,
     };
 
     // 评论区开关：未传时留给建表默认值 1（= 开放），避免旧客户端新建的文章被静默关掉评论
@@ -254,6 +265,12 @@ const updateArticle = async (req, res, next) => {
       return error(res, "标签 ID 必须是正整数", 400);
     }
 
+    // 定时发布：切到 scheduled 需要有效未来时间；切到其他状态清空 scheduledAt
+    const schedule = resolveUpdateSchedule(article, status, req.body.scheduledAt);
+    if (schedule.error) {
+      return error(res, schedule.error, 400);
+    }
+
     const articleData = {};
     if (title !== undefined) articleData.title = title;
     if (content !== undefined) articleData.content = content;
@@ -263,6 +280,9 @@ const updateArticle = async (req, res, next) => {
     if (summary !== undefined) articleData.summary = summary;
     if (typeId !== undefined) articleData.typeId = typeId;
     if (status !== undefined) articleData.status = status;
+    if (schedule.scheduledAt !== undefined) {
+      articleData.scheduledAt = schedule.scheduledAt;
+    }
     if (req.body.isPinned !== undefined)
       articleData.isPinned = req.body.isPinned ? 1 : 0;
     if (req.body.isFeatured !== undefined)

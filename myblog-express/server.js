@@ -4,6 +4,7 @@ const { initBlogger } = require("./utils/initBlogger");
 const { checkUploadsDir } = require("./utils/uploadSelfCheck");
 const { assertSecret } = require("./config/jwt");
 const { connectRedis, closeRedis } = require("./config/redis");
+const scheduledPublisher = require("./services/scheduledPublisher");
 require("dotenv").config();
 
 const PORT = process.env.PORT || 3000;
@@ -22,6 +23,9 @@ const startServer = async () => {
     await connectRedis();
 
     await initBlogger();
+
+    // 定时发布：启动即补跑一次 + 每 15s 轮询（定时器已 unref，不阻塞退出）
+    scheduledPublisher.start();
 
     // uploads 目录自检：图片 404 最常见的成因就是「后端指向了另一份 uploads」，
     // 而它不报任何错。自检只打印，失败也不阻断启动。

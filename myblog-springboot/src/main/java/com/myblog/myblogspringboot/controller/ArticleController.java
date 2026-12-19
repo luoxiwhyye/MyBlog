@@ -179,7 +179,8 @@ public class ArticleController {
                 status == null || status.isEmpty() ? "draft" : status,
                 textOf(body, "contentFormat"),
                 labelIdsOf(body.get("labelIds")),
-                parseSwitch(body.get("commentEnabled")));
+                parseSwitch(body.get("commentEnabled")),
+                textOf(body, "scheduledAt"));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(Map.of("id", article.getId()), "文章创建成功", 201));
     }
@@ -196,7 +197,8 @@ public class ArticleController {
                 textOf(body, "status"),
                 textOf(body, "contentFormat"),
                 labelIdsOf(body.get("labelIds")),
-                parseSwitch(body.get("commentEnabled")));
+                parseSwitch(body.get("commentEnabled")),
+                textOf(body, "scheduledAt"));
         return ResponseEntity.ok(ApiResponse.success(null, "文章更新成功"));
     }
 

@@ -47,8 +47,12 @@ public class Article {
     @Column(name = "view_count", nullable = false)
     private Integer viewCount = 0;
 
-    @Column(nullable = false, columnDefinition = "ENUM('draft','published') DEFAULT 'draft'")
+    @Column(nullable = false, columnDefinition = "ENUM('draft','published','scheduled') DEFAULT 'draft'")
     private String status = "draft";
+
+    /** 定时发布时间（status=scheduled 时生效；与 Express article.scheduled_at 对齐） */
+    @Column(name = "scheduled_at")
+    private LocalDateTime scheduledAt;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
@@ -122,6 +126,9 @@ public class Article {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public LocalDateTime getScheduledAt() { return scheduledAt; }
+    public void setScheduledAt(LocalDateTime scheduledAt) { this.scheduledAt = scheduledAt; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
