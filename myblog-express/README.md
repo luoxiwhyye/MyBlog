@@ -102,6 +102,8 @@ test/          # 集成测试
 - `clearCache.js` — 查看 / 按前缀清除 Redis 缓存（`--prefix=` / `--all` / `DRY_RUN=1`）
 - `syncMeili.js` — Meilisearch 索引回填 / 重建（`REBUILD=1` 先删索引）
 - `regenerateThumbs.js` — 为历史图片补生成 WebP 主图 / 缩略图变体
+- `backfillBackdropMeta.js` — 为已配置的 4 张背景图生成背景适配数据 `site_bg_meta`
+  （`--dry-run` 只预览；幂等，可重复执行；直写 setting 后会显式连接 Redis 清 settings 缓存）
 - `initBlogger.js` — 初始化博主账号（也有 `npm run init-blogger`）
 
 **一次性历史迁移（新库直接导 `myblog-1.1.sql` 即可，不需在 Spring 侧重做）**
