@@ -98,6 +98,11 @@
                 </el-upload>
               </div>
 
+              <!-- 背景适配数据（自动生成，只读展示） -->
+              <div v-else-if="field.type === 'backdrop_meta'" class="backdrop-meta-field">
+                <span class="backdrop-meta-summary">{{ backdropMetaSummary }}</span>
+              </div>
+
               <!-- 布尔类型 -->
               <el-switch
                 v-else-if="field.type === 'boolean'"
@@ -222,7 +227,7 @@
                       v-if="categoryContrast(dim.key, mode.mode) !== null"
                       class="contrast-hint"
                       :class="{ 'is-low': categoryContrastLow(dim.key, mode.mode) }"
-                      :title="`与前台玻璃卡合成底的对比度（非文本需 ≥ ${NON_TEXT_MIN_RATIO}:1）；压在背景图深色区时会更低`"
+                      :title="`与前台玻璃卡合成底的对比度（非文本需 ≥ ${NON_TEXT_MIN_RATIO}:1）；有背景适配数据时按自适应遮罩后的最坏像素估算`"
                     >
                       对比度 {{ categoryContrastText(dim.key, mode.mode) }}
                     </span>
@@ -469,11 +474,21 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'elem
 import { Download, Upload, UploadFilled, Check, Plus, Edit, Delete, Refresh, Promotion } from '@element-plus/icons-vue'
 import { setting, upload, mail } from '@/api'
 import { cropImage, cropPresets, type CropScene } from '@/utils/imageCropper'
+import { sampleImageStats } from '@/utils/backdropSampler'
+import {
+  canonicalAssetKey,
+  parseBackdropMeta,
+  pruneBackdropMeta,
+  removeImageStats,
+  upsertImageStats,
+  type ImageStats,
+} from '@/utils/backdropMeta'
+import { categoryContrastForStats } from '@/utils/backdropFit'
 
 interface FieldConfig {
   key: string
   label: string
-  type: 'text' | 'textarea' | 'image' | 'boolean' | 'color' | 'social_links'
+  type: 'text' | 'textarea' | 'image' | 'boolean' | 'color' | 'social_links' | 'backdrop_meta'
   placeholder?: string
   description?: string
   required?: boolean
@@ -481,6 +496,8 @@ interface FieldConfig {
   rows?: number
   /** 仅 image 生效：上传前的裁剪比例预设（见 utils/imageCropper.ts） */
   crop?: CropScene
+  /** 仅 image 生效：背景图槽位（决定采样时的参考视口比例；其他图片不填） */
+  backdrop?: 'desktop' | 'mobile'
 }
 
 // 社交链接图标候选项（与前台 myblog-blog/utils/socialIcons.ts 的 SOCIAL_ICON_KEYS 保持键名一致）
@@ -761,22 +778,25 @@ const groups: GroupConfig[] = [
         label: '桌面端亮色背景图',
         type: 'image',
         crop: 'setting-bg-desktop',
+        backdrop: 'desktop',
         description:
-          '桌面端亮色模式下的博客背景图（宽幅构图）。\n建议 16:9 及以上、至少 1920×1080，单张控制在 2MB 以内；前台按 cover 铺满窗口，用的是上传的原图（不会再压缩），主体请放在画面中部。',
+          '桌面端亮色模式下的博客背景图（宽幅构图）。\n建议 16:9 及以上、至少 1920×1080，单张控制在 2MB 以内；前台按 cover 铺满窗口，用的是上传的原图（不会再压缩）。\n任意构图可用：上传后会自动采样亮度分布，前台据此自动校正遮罩与衬底强度（可读性不依赖背景图本身）。',
       },
       {
         key: 'site_bg_dark',
         label: '桌面端暗色背景图',
         type: 'image',
         crop: 'setting-bg-desktop',
+        backdrop: 'desktop',
         description:
-          '桌面端暗色模式下的博客背景图（宽幅构图）。\n建议 16:9 及以上、至少 1920×1080，单张控制在 2MB 以内；前台按 cover 铺满窗口，用的是上传的原图（不会再压缩），主体请放在画面中部。',
+          '桌面端暗色模式下的博客背景图（宽幅构图）。\n建议 16:9 及以上、至少 1920×1080，单张控制在 2MB 以内；前台按 cover 铺满窗口，用的是上传的原图（不会再压缩）。\n任意构图可用：上传后会自动采样亮度分布，前台据此自动校正遮罩与衬底强度（可读性不依赖背景图本身）。',
       },
       {
         key: 'site_bg_light_mobile',
         label: '移动端亮色背景图',
         type: 'image',
         crop: 'setting-bg-mobile',
+        backdrop: 'mobile',
         description:
           '移动端（≤768px）亮色模式背景图，建议竖版构图；留空时自动沿用桌面端亮色背景图。\n建议 9:16、至少 1080×1920，单张控制在 2MB 以内；前台按 cover 铺满屏幕，用的是上传的原图（不会再压缩）。',
       },
@@ -785,8 +805,16 @@ const groups: GroupConfig[] = [
         label: '移动端暗色背景图',
         type: 'image',
         crop: 'setting-bg-mobile',
+        backdrop: 'mobile',
         description:
           '移动端（≤768px）暗色模式背景图，建议竖版构图；留空时自动沿用桌面端暗色背景图。\n建议 9:16、至少 1080×1920，单张控制在 2MB 以内；前台按 cover 铺满屏幕，用的是上传的原图（不会再压缩）。',
+      },
+      {
+        key: 'site_bg_meta',
+        label: '背景适配数据',
+        type: 'backdrop_meta',
+        description:
+          '根据背景图自动生成（分位亮度 / 区域统计 / 焦点），前台据此自动解算遮罩与衬底强度；无需手动编辑。',
       },
     ],
   },
@@ -850,11 +878,11 @@ const themeDefaultColor = (dim: string, mode: string): string =>
   THEME_DEFAULT_COLORS[themeColorKey(dim, mode)] ?? ''
 
 /**
- * 前台玻璃卡的等效底色 = 卡底叠在背景图**均值区域**上的合成色（实测）：
+ * 无背景适配数据（site_bg_meta 缺失）时的兜底等效底色 = 卡底叠在旧背景图均值上的合成色：
  *   亮 rgba(244,251,255,0.7) × site_bg_light 均值 rgb(159,199,229) → rgb(218,236,247)
  *   暗 rgba(22,33,62,0.65)  × site_bg_dark  均值 rgb(56,69,93)   → rgb(34,46,73)
- * 压在背景图深色区时会更低，所以下面的对比度是「估算」而不是保证。
- * 口径与数值同 `design-system.md` §1.4。
+ * 有 site_bg_meta 时改用 `categoryContrastForStats`（按自适应遮罩后的最坏分位像素估算），
+ * 不再依赖具体背景图；这里只作为旧数据的保守回退。
  */
 const GLASS_CARD_BASE: Record<'light' | 'dark', [number, number, number]> = {
   light: [218, 236, 247],
@@ -863,6 +891,15 @@ const GLASS_CARD_BASE: Record<'light' | 'dark', [number, number, number]> = {
 
 /** 非文本图形（边框 / 圆点 / focus 描边）的下限 */
 const NON_TEXT_MIN_RATIO = 3
+
+/** 取某模式下桌面背景图的适配统计（缺失 / 未分析时返回 null，走兜底估算） */
+const backdropStatsForMode = (mode: string): ImageStats | null => {
+  const meta = parseBackdropMeta(formData[BACKDROP_META_KEY])
+  if (!meta) return null
+  const url = mode === 'dark' ? formData.site_bg_dark : formData.site_bg_light
+  if (!url) return null
+  return meta.images[canonicalAssetKey(url)] ?? null
+}
 
 const srgbLuminance = ([r, g, b]: [number, number, number]): number => {
   const channel = (v: number) => {
@@ -883,6 +920,13 @@ const categoryContrast = (dim: string, mode: string): number | null => {
   if (!m) return null
   const n = parseInt(m[1] ?? '', 16)
   const rgb: [number, number, number] = [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  // 有背景适配数据 → 按自适应遮罩后的最坏分位像素估算；否则回退旧均值底色
+  const adapted = categoryContrastForStats(
+    rgb,
+    backdropStatsForMode(mode),
+    mode === 'dark' ? 'dark' : 'light',
+  )
+  if (adapted !== null) return adapted
   const base: [number, number, number] = mode === 'dark' ? GLASS_CARD_BASE.dark : GLASS_CARD_BASE.light
   const [a, b] = [srgbLuminance(rgb), srgbLuminance(base)]
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
@@ -1106,6 +1150,29 @@ const fetchSettings = async () => {
   }
 }
 
+// 背景图槽位（顺序固定：桌面亮 / 桌面暗 / 移动亮 / 移动暗）
+const BACKDROP_BG_KEYS = [
+  'site_bg_light',
+  'site_bg_dark',
+  'site_bg_light_mobile',
+  'site_bg_dark_mobile',
+] as const
+
+const BACKDROP_META_KEY = 'site_bg_meta'
+
+const readBackdropMeta = () => parseBackdropMeta(formData[BACKDROP_META_KEY])
+
+// 背景适配数据只读摘要（用在「外观与品牌」的内部字段上）
+const backdropMetaSummary = computed(() => {
+  const activeKeys = BACKDROP_BG_KEYS.map((key) =>
+    canonicalAssetKey(formData[key] || ''),
+  ).filter(Boolean)
+  if (!activeKeys.length) return '尚未配置背景图'
+  const meta = readBackdropMeta()
+  const ready = activeKeys.filter((key) => meta?.images[key]).length
+  return `已分析 ${ready} / ${activeKeys.length} 张背景图（上传或更换背景图时自动更新）`
+})
+
 const handleImageChange = async (key: string, file: any) => {
   const raw = file?.raw as File | undefined
   if (!raw) return
@@ -1118,10 +1185,29 @@ const handleImageChange = async (key: string, file: any) => {
     allowSkip: true,
   })
   if (!cropped) return
+
+  // 背景图：上传与本地采样并行；采样失败不阻塞上传（前台有运行时 fallback）
+  const backdropMode = field?.backdrop
+  const statsPromise: Promise<ImageStats | null> = backdropMode
+    ? sampleImageStats(cropped, {
+        refAspect: backdropMode === 'mobile' ? 9 / 16 : 16 / 9,
+      }).catch(() => null)
+    : Promise.resolve(null)
+
   try {
-    const response = await upload.image(cropped, 'setting-image', { settingKey: key })
+    const [response, stats] = await Promise.all([
+      upload.image(cropped, 'setting-image', { settingKey: key }),
+      statsPromise,
+    ])
     if (response.code === 200 || response.code === 201) {
-      formData[key] = response.data.url
+      const url = response.data.url
+      formData[key] = url
+      if (backdropMode && stats) {
+        const current = readBackdropMeta() ?? { v: 1 as const, images: {} }
+        formData[BACKDROP_META_KEY] = JSON.stringify(
+          upsertImageStats(current, canonicalAssetKey(url), stats),
+        )
+      }
       ElMessage.success('图片上传成功')
     }
   } catch (error) {
@@ -1130,7 +1216,16 @@ const handleImageChange = async (key: string, file: any) => {
 }
 
 const removeImage = (key: string) => {
+  const previous = formData[key]
   formData[key] = ''
+  if ((BACKDROP_BG_KEYS as readonly string[]).includes(key) && previous) {
+    const meta = readBackdropMeta()
+    if (meta) {
+      formData[BACKDROP_META_KEY] = JSON.stringify(
+        removeImageStats(meta, canonicalAssetKey(previous)),
+      )
+    }
+  }
 }
 
 const saveSettings = async () => {
@@ -1156,6 +1251,18 @@ const saveSettings = async () => {
 
   saving.value = true
   try {
+    // 背景适配数据：只保留当前仍在使用的背景图条目（防止历史条目累积）
+    const metaDraft = readBackdropMeta()
+    if (metaDraft) {
+      const activeKeys = BACKDROP_BG_KEYS.map((key) =>
+        canonicalAssetKey(formData[key] || ''),
+      ).filter(Boolean)
+      const pruned = pruneBackdropMeta(metaDraft, activeKeys)
+      formData[BACKDROP_META_KEY] = Object.keys(pruned.images).length
+        ? JSON.stringify(pruned)
+        : ''
+    }
+
     const formDataObj = new FormData()
 
     // 仅提交当前 schema 中的字段，避免误提交未知键
@@ -1326,6 +1433,8 @@ const sendTestMail = async () => {
 const exportJson = () => {
   const payload: Record<string, { value: string; type: string; description: string }> = {}
   allFields.value.forEach((field) => {
+    // 背景适配数据是图片派生产物，不随配置导出
+    if (field.key === BACKDROP_META_KEY) return
     const config = settings.value[field.key]
     if (config) {
       payload[field.key] = {
@@ -1363,7 +1472,8 @@ const handleImportFile = async (file: any) => {
 
     const knownKeys = new Set(allFields.value.map((f) => f.key))
     const validEntries = Object.entries(parsed).filter(
-      ([key, val]: [string, any]) => knownKeys.has(key) && val && typeof val.value === 'string',
+      ([key, val]: [string, any]) =>
+        key !== BACKDROP_META_KEY && knownKeys.has(key) && val && typeof val.value === 'string',
     )
 
     if (!validEntries.length) {
@@ -1699,5 +1809,17 @@ onMounted(() => {
 
 .mail-tip {
   margin-top: 8px;
+}
+
+/* 背景适配数据（自动生成，只读摘要） */
+.backdrop-meta-field {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.backdrop-meta-summary {
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 </style>
