@@ -140,9 +140,34 @@ usePageSeo({
   justify-content: center;
   background: radial-gradient(circle, var(--deco-a), transparent 70%);
   animation: breathe 4.5s ease-in-out infinite;
+  /* 形成层叠上下文：光环（::before, z-index:-1）落在头像下方、环底色上方 */
+  isolation: isolate;
+}
+
+/* 旋转光环：由主题色令牌组成（--color-category / --color-accent /
+   --color-accent-deep，后台改主题色自动跟随），不使用 --color-fav 暖色 */
+.avatar-ring::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  z-index: -1;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    var(--color-category) 75deg,
+    var(--color-accent) 155deg,
+    var(--color-accent-deep) 235deg,
+    transparent 310deg
+  );
+  opacity: 0.55;
+  filter: blur(8px);
+  animation: avatar-halo-spin 14s linear infinite;
 }
 
 .avatar {
+  position: relative;
   width: 112px;
   height: 112px;
   border-radius: 50%;
@@ -168,7 +193,14 @@ usePageSeo({
   50% { box-shadow: 0 0 0 22px transparent; transform: scale(1.03); }
 }
 
+@keyframes avatar-halo-spin {
+  to { transform: rotate(360deg); }
+}
+
 .welcome-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 6px;
   padding: 6px 18px;
   border-radius: 999px;
@@ -178,6 +210,22 @@ usePageSeo({
   background: var(--bg-card);
   border: 1px solid var(--glass-border);
   backdrop-filter: blur(var(--glass-blur));
+}
+
+/* 徽标前的呼吸光点：跟随品牌色（--color-accent），不用暖黄 */
+.welcome-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 8px var(--color-accent-light);
+  animation: badge-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes badge-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.7; }
+  50% { transform: scale(1.5); opacity: 1; }
 }
 
 .welcome-site {
@@ -253,6 +301,9 @@ usePageSeo({
    填充档 --color-accent 对浅卡只有 2.77:1，只能当图形、不能当文字。
    ⚠️ 底变半透明后就少了一层衬底，必须补 --text-shadow-on-bg 兜底。 */
 .enter-btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -279,6 +330,27 @@ usePageSeo({
     transform var(--transition-bounce);
 }
 
+/* CTA 流光：悬停时一道柔光从左掠到右（放在文字下层，不影响可读性） */
+.enter-btn::after {
+  content: "";
+  position: absolute;
+  inset: -40% -60%;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    var(--color-accent-light) 48%,
+    transparent 66%
+  );
+  transform: translateX(-65%);
+  transition: transform 0.75s ease;
+}
+
+.enter-btn:hover::after {
+  transform: translateX(65%);
+}
+
 .enter-btn:hover {
   /* 静息态描边是浅档，hover 用品牌文字档把它「点亮」；再配发光加剧与微抬升。
      并保留落影 —— 否则悬停时边缘反而变虚。 */
@@ -292,6 +364,13 @@ usePageSeo({
 @media (prefers-reduced-motion: reduce) {
   .avatar-ring {
     animation: none;
+  }
+  .avatar-ring::before,
+  .welcome-badge::before {
+    animation: none;
+  }
+  .enter-btn::after {
+    display: none;
   }
   .welcome-wrap {
     will-change: auto;
