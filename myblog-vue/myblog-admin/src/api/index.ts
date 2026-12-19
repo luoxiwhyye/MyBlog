@@ -65,7 +65,7 @@ export const article = {
     pageSize?: number
     typeId?: number
     labelId?: number
-    status?: 'draft' | 'published'
+    status?: 'draft' | 'published' | 'scheduled'
     keyword?: string
     sortBy?: string
   }): Promise<
@@ -76,7 +76,9 @@ export const article = {
         summary: string
         coverImage: string
         viewCount: number
-        status: 'draft' | 'published'
+        status: 'draft' | 'published' | 'scheduled'
+        /** 定时发布时间（status=scheduled 时生效） */
+        scheduledAt?: string | null
         type: { id: number; typeName: string }
         labels: { id: number; labelName: string }[]
         createdAt: string
@@ -97,7 +99,9 @@ export const article = {
       coverImage: string
       typeId: number
       labelIds: number[]
-      status: 'draft' | 'published'
+      status: 'draft' | 'published' | 'scheduled'
+      /** 定时发布时间（status=scheduled 时生效） */
+      scheduledAt?: string | null
       /** 是否开放评论区（后台可下线单篇文章的评论区） */
       commentEnabled: boolean
     }>

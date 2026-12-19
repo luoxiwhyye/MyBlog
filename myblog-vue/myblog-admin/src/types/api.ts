@@ -54,7 +54,9 @@ export interface Article {
   content: string
   coverImage?: string
   viewCount: number
-  status: 'draft' | 'published'
+  status: 'draft' | 'published' | 'scheduled'
+  /** 定时发布时间（status=scheduled 时生效） */
+  scheduledAt?: string | null
   type: Category
   labels: Tag[]
   createdAt: string
@@ -70,7 +72,9 @@ export interface ArticleDetail {
   coverImage?: string
   typeId: number
   labelIds: number[]
-  status: 'draft' | 'published'
+  status: 'draft' | 'published' | 'scheduled'
+  /** 定时发布时间（status=scheduled 时生效） */
+  scheduledAt?: string | null
   /** 是否开放评论区（后台可下线单篇文章的评论区） */
   commentEnabled?: boolean
 }
@@ -115,7 +119,7 @@ export interface ArticleListParams {
   pageSize?: number
   typeId?: number
   labelId?: number
-  status?: 'draft' | 'published'
+  status?: 'draft' | 'published' | 'scheduled'
   keyword?: string
   sortBy?: string
 }
@@ -135,7 +139,9 @@ export interface ArticleFormData {
   content: string
   summary?: string
   labelIds: string // 逗号分隔的标签ID字符串，如 "1,2,3"
-  status: 'draft' | 'published'
+  status: 'draft' | 'published' | 'scheduled'
+  /** 定时发布时间（status=scheduled 时必传，ISO 8601 字符串） */
+  scheduledAt?: string
   coverImage?: File | string // 文件对象或URL
 }
 

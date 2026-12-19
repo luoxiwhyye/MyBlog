@@ -6,7 +6,9 @@ export interface Article {
   contentFormat?: "html" | "markdown" | string;
   coverImage?: string;
   viewCount: number;
-  status: "published" | "draft";
+  status: "published" | "draft" | "scheduled";
+  /** 定时发布时间（status=scheduled 时生效） */
+  scheduledAt?: string | null;
   isPinned?: boolean;
   isFeatured?: boolean;
   /** 后台可对单篇文章下线评论区；缺省（老接口/未返回）视为开放 */

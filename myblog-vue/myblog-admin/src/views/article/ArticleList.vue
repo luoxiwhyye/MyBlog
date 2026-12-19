@@ -53,6 +53,7 @@
             >
               <el-option label="草稿" value="draft" />
               <el-option label="已发布" value="published" />
+              <el-option label="定时发布" value="scheduled" />
             </el-select>
           </el-form-item>
           <el-form-item>
@@ -134,11 +135,16 @@
           </template>
         </el-table-column>
         <el-table-column label="浏览数" prop="viewCount" width="80" />
-        <el-table-column label="状态" width="80">
+        <el-table-column label="状态" width="92">
           <template #default="scope">
-            <el-tag :type="scope.row.status === 'published' ? 'success' : 'warning'">
-              {{ scope.row.status === 'published' ? '已发布' : '草稿' }}
+            <el-tag :type="statusTagType(scope.row.status)">
+              {{ statusLabel(scope.row.status) }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="定时发布" width="170">
+          <template #default="scope">
+            {{ scope.row.status === 'scheduled' ? formatDateTime(scope.row.scheduledAt) : '-' }}
           </template>
         </el-table-column>
         <el-table-column :label="inTrash ? '删除时间' : '创建时间'" width="180">
@@ -349,10 +355,24 @@ onBeforeUnmount(() => {
   if (keywordTimer) clearTimeout(keywordTimer)
 })
 
+const statusLabel = (status: 'draft' | 'published' | 'scheduled'): string => {
+  if (status === 'published') return '已发布'
+  if (status === 'scheduled') return '定时发布'
+  return '草稿'
+}
+
+const statusTagType = (
+  status: 'draft' | 'published' | 'scheduled'
+): 'success' | 'info' | 'warning' => {
+  if (status === 'published') return 'success'
+  if (status === 'scheduled') return 'info'
+  return 'warning'
+}
+
 const filters = reactive({
   keyword: '',
   typeId: undefined as number | undefined,
-  status: undefined as 'draft' | 'published' | undefined
+  status: undefined as 'draft' | 'published' | 'scheduled' | undefined
 })
 
 const pagination = reactive({

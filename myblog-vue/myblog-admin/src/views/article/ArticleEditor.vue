@@ -166,7 +166,17 @@
           <el-radio-group v-model="form.status">
             <el-radio value="draft">草稿</el-radio>
             <el-radio value="published">发布</el-radio>
+            <el-radio value="scheduled">定时发布</el-radio>
           </el-radio-group>
+          <div v-if="form.status === 'scheduled'" class="schedule-field">
+            <el-date-picker
+              v-model="form.scheduledAt"
+              type="datetime"
+              placeholder="选择定时发布时间"
+              :disabled-date="disablePastDate"
+            />
+            <span class="schedule-hint">到达设定时间后由服务端自动发布</span>
+          </div>
         </el-form-item>
 
         <el-form-item label="评论区">
@@ -504,6 +514,8 @@ const form = reactive({
   content: '',
   contentFormat: 'html' as 'html' | 'markdown',
   status: 'draft',
+  /** 定时发布时间（status=scheduled 时生效；Date | null） */
+  scheduledAt: null as Date | null,
   /** 是否开放评论区；新建默认开放（与建表默认值 1 一致） */
   commentEnabled: true
 })
@@ -525,6 +537,13 @@ const scheduleDraftSave = () => {
   }, 800)
 }
 
+// 草稿里的 scheduledAt 可能被 JSON 序列化成 ISO 字符串；转回 Date 并丢弃非法值
+const parseDraftDate = (value: unknown): Date | null => {
+  if (!value) return null
+  const date = new Date(String(value))
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
 // 恢复本地草稿（仅新建文章时）
 const restoreDraft = () => {
   if (isEdit.value) return
@@ -543,6 +562,7 @@ const restoreDraft = () => {
         content: saved.content || '',
         contentFormat: isMarkdown ? 'markdown' : 'html',
         status: saved.status || 'draft',
+        scheduledAt: parseDraftDate(saved.scheduledAt),
       })
       editorMode.value = isMarkdown ? 'markdown' : 'richtext'
       prevEditorMode.value = isMarkdown ? 'markdown' : 'richtext'
@@ -788,6 +808,7 @@ const fetchArticle = async (id: number) => {
         content: data.content,
         contentFormat: data.contentFormat === 'markdown' ? 'markdown' : 'html',
         status: data.status,
+        scheduledAt: parseDraftDate(data.scheduledAt),
         // 老接口不返回该字段时按「开放」处理，不能因缺失就把评论区显示为已下线
         commentEnabled: data.commentEnabled !== false
       })
@@ -826,12 +847,31 @@ const removeCover = () => {
   form.coverImage = ''
 }
 
+// 定时发布：日期选择器禁用今天之前的日期（时间是否已过由提交时校验）
+const disablePastDate = (date: Date) => {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return date.getTime() < today.getTime()
+}
+
 // 提交文章
 const submitArticle = async () => {
   if (!formRef.value) return
 
   await formRef.value.validate(async (valid: boolean) => {
     if (valid) {
+      if (form.status === 'scheduled') {
+        const scheduled = form.scheduledAt ? new Date(form.scheduledAt) : null
+        if (!scheduled || Number.isNaN(scheduled.getTime())) {
+          ElMessage.warning('请选择定时发布时间')
+          return
+        }
+        if (scheduled.getTime() <= Date.now()) {
+          ElMessage.warning('定时发布时间必须晚于当前时间')
+          return
+        }
+      }
+
       submitting.value = true
       try {
         const formData = new FormData()
@@ -841,6 +881,12 @@ const submitArticle = async () => {
         formData.append('contentFormat', form.contentFormat)
         formData.append('summary', form.summary || '')
         formData.append('status', form.status)
+        formData.append(
+          'scheduledAt',
+          form.status === 'scheduled' && form.scheduledAt
+            ? new Date(form.scheduledAt).toISOString()
+            : ''
+        )
         formData.append('labelIds', form.labelIds.join(','))
         // ⚠️ 必须送 '1' / '0' 而不是布尔：multipart 表单只传字符串，
         //    而后端把非空字符串一律视为真值 —— 直接送 'false' 会被反着写成「开放」。
@@ -858,8 +904,14 @@ const submitArticle = async () => {
         }
 
         if (response.code === 200 || response.code === 201) {
-          ElMessage.success(form.status === 'draft' ? '保存草稿成功' : '发布成功')
-          if (form.status === 'published') {
+          const statusMessage =
+            form.status === 'draft'
+              ? '保存草稿成功'
+              : form.status === 'scheduled'
+                ? '定时发布设置成功'
+                : '发布成功'
+          ElMessage.success(statusMessage)
+          if (form.status !== 'draft') {
             clearDraft()
           }
           router.push('/admin/articles')
@@ -890,6 +942,7 @@ const resetForm = () => {
   form.content = ''
   form.contentFormat = 'html'
   form.status = 'draft'
+  form.scheduledAt = null
   form.commentEnabled = true
   editorMode.value = 'richtext'
   prevEditorMode.value = 'richtext'
@@ -1385,5 +1438,18 @@ $md-pane-height: 440px; /* 三处「内容区」的共用高度：MD 文本域 /
   :deep(a) {
     color: var(--color-accent);
   }
+}
+
+.schedule-field {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: 16px;
+}
+
+.schedule-hint {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 </style>
